@@ -16,12 +16,14 @@ package cockroachdb
 
 import (
 	"context"
+	"net/url"
 	"runtime"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/goccy/go-yaml"
+	"github.com/jackc/pgx/v5"
 	"go.opentelemetry.io/otel/trace/noop"
 )
 
@@ -197,6 +199,13 @@ func TestConvertParamMapToRawQuery(t *testing.T) {
 			},
 			want: []string{"sslmode=require", "application_name=test-app"},
 		},
+		{
+			name: "value with space is percent encoded",
+			params: map[string]string{
+				"options": "-c statement_timeout=30000",
+			},
+			want: []string{"options=-c%20statement_timeout%3D30000"},
+		},
 	}
 
 	for _, tt := range tests {
@@ -219,6 +228,28 @@ func TestConvertParamMapToRawQuery(t *testing.T) {
 
 			t.Logf("✅ Query string: %s", result)
 		})
+	}
+}
+
+func TestConvertParamMapToRawQueryPgxRuntimeParams(t *testing.T) {
+	const options = "-c statement_timeout=30000"
+	connURL := &url.URL{
+		Scheme:   "postgres",
+		User:     url.UserPassword("u", "p"),
+		Host:     "localhost:26257",
+		Path:     "defaultdb",
+		RawQuery: ConvertParamMapToRawQuery(map[string]string{"options": options}),
+	}
+	got := connURL.String()
+	if !strings.Contains(got, "%20") {
+		t.Errorf("expected raw query to contain %%20, got %q", got)
+	}
+	cfg, err := pgx.ParseConfig(got)
+	if err != nil {
+		t.Fatalf("pgx.ParseConfig(%q) returned error: %v", got, err)
+	}
+	if gotVal := cfg.RuntimeParams["options"]; gotVal != options {
+		t.Errorf("pgx RuntimeParams[\"options\"] = %q, want %q (URL %q)", gotVal, options, got)
 	}
 }
 

@@ -239,11 +239,12 @@ func intPtr(v int) *int {
 
 func TestBuildPostgresURL(t *testing.T) {
 	tcs := []struct {
-		desc        string
-		host        string
-		port        string
-		queryParams map[string]string
-		want        string
+		desc              string
+		host              string
+		port              string
+		queryParams       map[string]string
+		want              string
+		wantRuntimeParams map[string]string
 	}{
 		{
 			desc: "hostname",
@@ -276,28 +277,46 @@ func TestBuildPostgresURL(t *testing.T) {
 			want: "postgres://u:p@[fe80::1%25eth0]:5432/mydb",
 		},
 		{
-			desc:        "query params sorted and encoded",
-			host:        "db.example.com",
-			port:        "5432",
-			queryParams: map[string]string{"sslmode": "verify-full", "application_name": "my app"},
-			want:        "postgres://u:p@db.example.com:5432/mydb?application_name=my+app&sslmode=verify-full",
+			desc:              "query params sorted and encoded",
+			host:              "db.example.com",
+			port:              "5432",
+			queryParams:       map[string]string{"sslmode": "verify-full", "application_name": "my app"},
+			want:              "postgres://u:p@db.example.com:5432/mydb?application_name=my%20app&sslmode=verify-full",
+			wantRuntimeParams: map[string]string{"application_name": "my app"},
 		},
 		{
-			desc:        "query param value with special characters",
-			host:        "db.example.com",
-			port:        "5432",
-			queryParams: map[string]string{"options": "-c statement_timeout=5s&key=val"},
-			want:        "postgres://u:p@db.example.com:5432/mydb?options=-c+statement_timeout%3D5s%26key%3Dval",
+			desc:              "query param value with special characters",
+			host:              "db.example.com",
+			port:              "5432",
+			queryParams:       map[string]string{"options": "-c statement_timeout=5s&key=val"},
+			want:              "postgres://u:p@db.example.com:5432/mydb?options=-c%20statement_timeout%3D5s%26key%3Dval",
+			wantRuntimeParams: map[string]string{"options": "-c statement_timeout=5s&key=val"},
+		},
+		{
+			desc:              "options value with space reaches pgx runtime params",
+			host:              "db.example.com",
+			port:              "5432",
+			queryParams:       map[string]string{"options": "-c statement_timeout=30000"},
+			want:              "postgres://u:p@db.example.com:5432/mydb?options=-c%20statement_timeout%3D30000",
+			wantRuntimeParams: map[string]string{"options": "-c statement_timeout=30000"},
 		},
 	}
 	for _, tc := range tcs {
 		t.Run(tc.desc, func(t *testing.T) {
 			got := postgres.BuildPostgresURL(tc.host, tc.port, "u", "p", "mydb", tc.queryParams)
-			if got != tc.want {
-				t.Fatalf("BuildPostgresURL(%q, %q, ...) = %q, want %q", tc.host, tc.port, got, tc.want)
-			}
-			if _, err := pgx.ParseConfig(got); err != nil {
+
+			cfg, err := pgx.ParseConfig(got)
+			if err != nil {
 				t.Fatalf("pgx.ParseConfig(%q) returned error: %v", got, err)
+			}
+			for k, wantVal := range tc.wantRuntimeParams {
+				if gotVal := cfg.RuntimeParams[k]; gotVal != wantVal {
+					t.Errorf("pgx RuntimeParams[%q] = %q, want %q (URL %q)", k, gotVal, wantVal, got)
+				}
+			}
+
+			if got != tc.want {
+				t.Errorf("BuildPostgresURL(%q, %q, ...) = %q, want %q", tc.host, tc.port, got, tc.want)
 			}
 		})
 	}

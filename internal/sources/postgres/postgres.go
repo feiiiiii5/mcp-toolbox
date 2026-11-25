@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"net"
 	"net/url"
+	"strings"
 	"time"
 
 	"github.com/goccy/go-yaml"
@@ -198,7 +199,10 @@ func BuildPostgresURL(host, port, user, pass, dbname string, queryParams map[str
 		for k, v := range queryParams {
 			q.Set(k, v)
 		}
-		u.RawQuery = q.Encode()
+		// url.Values.Encode uses form encoding, where a space becomes '+'.
+		// pgx decodes connection URI values like libpq, treating '+' literally,
+		// so encode spaces as %20 (a literal '+' in input is already %2B).
+		u.RawQuery = strings.ReplaceAll(q.Encode(), "+", "%20")
 	}
 	return u.String()
 }

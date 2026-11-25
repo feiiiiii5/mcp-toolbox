@@ -525,5 +525,8 @@ func ConvertParamMapToRawQuery(queryParams map[string]string) string {
 	for k, v := range queryParams {
 		values.Add(k, v)
 	}
-	return values.Encode()
+	// url.Values.Encode uses form encoding, where a space becomes '+'.
+	// pgx decodes connection URI values like libpq, treating '+' literally,
+	// so encode spaces as %20 (a literal '+' in input is already %2B).
+	return strings.ReplaceAll(values.Encode(), "+", "%20")
 }
